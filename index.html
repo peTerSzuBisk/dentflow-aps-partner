@@ -4273,10 +4273,6 @@
     syncAuthView();
     renderAll();
   </script>
-    applyUserTheme();
-  syncAuthView();
-  renderAll();
-</script>
 <script>
   (() => {
     const brand = "DentFlow APS-Partner";
@@ -4298,8 +4294,117 @@
     }
   })();
 </script>
-</body>
-</html>
+  <script>
+  (() => {
+    const FIXED_CLINICS = [
+      "DENTINEO Gdańsk",
+      "Gabinet MedSpec Dental w Tczewie"
+    ];
 
+    const ensureClinics = () => {
+      if (typeof appState === "undefined") return;
+      if (!Array.isArray(appState.clinics)) appState.clinics = [];
+      FIXED_CLINICS.forEach((name) => {
+        if (!appState.clinics.some((c) => c.toLowerCase() === name.toLowerCase())) {
+          appState.clinics.push(name);
+        }
+      });
+
+      const dl = document.getElementById("clinicsDatalist");
+      const sel = document.getElementById("savedClinicsSelect");
+      if (dl) {
+        dl.innerHTML = appState.clinics
+          .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+          .join("");
+      }
+      if (sel) {
+        const cur = (typeof getCurrentPeriodData === "function" && getCurrentPeriodData().clinicName) || "";
+        const opts = ['<option value="">-- Wybierz z zapisanych klinik --</option>']
+          .concat(appState.clinics.map((c) =>
+            `<option value="${escapeHtml(c)}"${c === cur ? " selected" : ""}>${escapeHtml(c)}</option>`
+          ));
+        sel.innerHTML = opts.join("");
+      }
+    };
+
+    const mountAddClinicUI = () => {
+      const banner = document.getElementById("clinicBannerBox");
+      if (!banner || document.getElementById("manualClinicBox")) return;
+
+      const box = document.createElement("div");
+      box.id = "manualClinicBox";
+      box.style.cssText = "flex:1 1 100%; display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; padding-top:8px; border-top:1px dashed var(--border);";
+      box.innerHTML = `
+        <label style="flex:1 1 240px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700; color:var(--muted);">
+          Dopisz nową klinikę ręcznie
+          <input type="text" id="manualClinicInput" placeholder="np. Nowa Klinika Stomatologiczna" />
+        </label>
+        <button type="button" class="btn-sm primary" id="manualClinicAddBtn">Dodaj klinikę</button>
+      `;
+      banner.appendChild(box);
+
+      document.getElementById("manualClinicAddBtn").addEventListener("click", () => {
+        const inp = document.getElementById("manualClinicInput");
+        const val = (inp.value || "").trim();
+        if (!val) return;
+        registerClinicName(val);
+        ensureClinics();
+        const rec = getCurrentPeriodData();
+        rec.clinicName = val;
+        const mainInp = document.getElementById("clinicNameInput");
+        if (mainInp) mainInp.value = val;
+        saveAppState();
+        if (typeof renderAll === "function") renderAll();
+        inp.value = "";
+        showToast("Dodano klinikę: " + val);
+      });
+    };
+
+    // Wyłączenie sprawdzania literówek, spacji i podobieństwa nazwisk (zostaje tylko brak w bazie procedur)
+    if (typeof findCatalogMatchInfo === "function") {
+      window.findCatalogMatchInfo = function (procName) {
+        const trimmed = String(procName || "").trim();
+        if (!trimmed) return { status: "empty", rate: null, matchedName: null, typoNote: null, issueKind: null };
+        for (let i = 0; i < appState.catalog.length; i++) {
+          if (appState.catalog[i].name.trim() === trimmed) {
+            return { status: "exact", issueKind: null, rate: Number(appState.catalog[i].rate), matchedName: trimmed, typoNote: null };
+          }
+        }
+        return { status: "unassigned", issueKind: "unassigned", rate: null, matchedName: null, typoNote: null };
+      };
+    }
+
+    if (typeof detectPersonSimilarity === "function") {
+      window.detectPersonSimilarity = () => null;
+    }
+    if (typeof detectTechDescAnomaly === "function") {
+      window.detectTechDescAnomaly = () => null;
+    }
+
+    const origCompute = window.computeEngine;
+    if (typeof origCompute === "function") {
+      window.computeEngine = function () {
+        const eng = origCompute.apply(this, arguments);
+        if (eng && Array.isArray(eng.issues)) {
+          eng.issues = eng.issues.filter((i) => i.severity !== "warn" && !String(i.id || "").startsWith("dup-name-"));
+        }
+        return eng;
+      };
+    }
+
+    const origRenderAll = window.renderAll;
+    if (typeof origRenderAll === "function") {
+      window.renderAll = function () {
+        origRenderAll.apply(this, arguments);
+        ensureClinics();
+        mountAddClinicUI();
+      };
+    }
+
+    ensureClinics();
+    mountAddClinicUI();
+    if (typeof renderAll === "function") renderAll();
+  })();
+</script>
 </body>
 </html>
