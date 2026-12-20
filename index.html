@@ -4406,5 +4406,185 @@
     if (typeof renderAll === "function") renderAll();
   })();
 </script>
+  <script>
+  (() => {
+    const DEMO_CLINIC_LOWER = "klinika stomatologiczna demo";
+    const FIXED_CLINICS = [
+      "DENTINEO Gdańsk",
+      "Gabinet MedSpec Dental w Tczewie"
+    ];
+
+    const normKey = (s) => {
+      let out = String(s || "").toLowerCase().trim();
+      const map = { "ą": "a", "ć": "c", "ę": "e", "ł": "l", "ń": "n", "ó": "o", "ś": "s", "ź": "z", "ż": "z" };
+      out = out.replace(/[ąćęłńóśźż]/g, (c) => map[c] || c);
+      return out.replace(/[^a-z0-9]+/g, " ").trim();
+    };
+
+    const mountBrandLabelLeftOfLogo = () => {
+      const topbar = document.querySelector("header.topbar");
+      const logoBox = topbar && topbar.querySelector(".ps-flow-logo-img");
+      if (!topbar || !logoBox || document.getElementById("annaRosulDentistTag")) return;
+
+      const label = document.createElement("span");
+      label.id = "annaRosulDentistTag";
+      label.textContent = "Anna Rosuł Dentist";
+      label.style.cssText = [
+        "font-size:13px",
+        "font-weight:800",
+        "color:var(--text-secondary)",
+        "white-space:nowrap",
+        "margin-left:auto",
+        "padding-right:6px"
+      ].join(";");
+      topbar.style.flexWrap = "wrap";
+      topbar.insertBefore(label, logoBox);
+    };
+
+    const cleanDemoClinicAndSyncList = () => {
+      if (typeof appState === "undefined") return;
+
+      if (Array.isArray(appState.clinics)) {
+        appState.clinics = appState.clinics.filter(
+          (c) => String(c || "").trim().toLowerCase() !== DEMO_CLINIC_LOWER
+        );
+      } else {
+        appState.clinics = [];
+      }
+
+      FIXED_CLINICS.forEach((name) => {
+        if (!appState.clinics.some((c) => c.toLowerCase() === name.toLowerCase())) {
+          appState.clinics.push(name);
+        }
+      });
+
+      if (typeof getCurrentPeriodData === "function") {
+        const rec = getCurrentPeriodData();
+        if (rec && String(rec.clinicName || "").trim().toLowerCase() === DEMO_CLINIC_LOWER) {
+          rec.clinicName = "";
+          const mainInp = document.getElementById("clinicNameInput");
+          if (mainInp) mainInp.value = "";
+        }
+      }
+
+      const dl = document.getElementById("clinicsDatalist");
+      const sel = document.getElementById("savedClinicsSelect");
+      if (dl && typeof escapeHtml === "function") {
+        dl.innerHTML = appState.clinics
+          .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+          .join("");
+      }
+      if (sel && typeof escapeHtml === "function") {
+        const cur = (typeof getCurrentPeriodData === "function" && getCurrentPeriodData().clinicName) || "";
+        const opts = ['<option value="">-- Wybierz z zapisanych klinik --</option>']
+          .concat(appState.clinics.map((c) =>
+            `<option value="${escapeHtml(c)}"${c === cur ? " selected" : ""}>${escapeHtml(c)}</option>`
+          ));
+        sel.innerHTML = opts.join("");
+      }
+    };
+
+    const mountClinicDeleteButton = () => {
+      const manualBox = document.getElementById("manualClinicBox");
+      const addBtn = document.getElementById("manualClinicAddBtn");
+      if (!manualBox || !addBtn || document.getElementById("manualClinicDeleteBtn")) return;
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.id = "manualClinicDeleteBtn";
+      delBtn.className = "btn-sm btn-danger";
+      delBtn.textContent = "Usuń klinikę";
+      addBtn.insertAdjacentElement("afterend", delBtn);
+
+      delBtn.addEventListener("click", () => {
+        if (typeof appState === "undefined") return;
+        const sel = document.getElementById("savedClinicsSelect");
+        const mainInp = document.getElementById("clinicNameInput");
+        const target = String((sel && sel.value) || (mainInp && mainInp.value) || "").trim();
+        if (!target) {
+          if (typeof showToast === "function") showToast("Wybierz lub wpisz klinikę do usunięcia.");
+          return;
+        }
+
+        appState.clinics = (appState.clinics || []).filter(
+          (c) => c.toLowerCase() !== target.toLowerCase()
+        );
+
+        if (typeof getCurrentPeriodData === "function") {
+          const rec = getCurrentPeriodData();
+          if (rec && String(rec.clinicName || "").trim().toLowerCase() === target.toLowerCase()) {
+            rec.clinicName = "";
+            if (mainInp) mainInp.value = "";
+          }
+        }
+
+        if (typeof saveAppState === "function") saveAppState();
+        cleanDemoClinicAndSyncList();
+        if (typeof renderAll === "function") renderAll();
+        if (typeof showToast === "function") showToast("Usunięto klinikę: " + target);
+      });
+    };
+
+    // Bezpieczne dopasowanie procedur: nowe = czerwone (unassigned), znane / zatwierdzone = znane
+    if (typeof appState !== "undefined" && Array.isArray(appState.catalog)) {
+      window.findCatalogMatchInfo = function (procName) {
+        const trimmed = String(procName || "").trim();
+        if (!trimmed) {
+          return { status: "empty", rate: null, matchedName: null, typoNote: null, issueKind: null };
+        }
+        const key = normKey(trimmed);
+        for (let i = 0; i < appState.catalog.length; i++) {
+          const catItem = appState.catalog[i];
+          if (catItem.name.trim() === trimmed || normKey(catItem.name) === key) {
+            return {
+              status: "exact",
+              issueKind: null,
+              rate: Number(catItem.rate),
+              matchedName: catItem.name.trim(),
+              typoNote: null
+            };
+          }
+        }
+        return {
+          status: "unassigned",
+          issueKind: "unassigned",
+          rate: null,
+          matchedName: null,
+          typoNote: null
+        };
+      };
+
+      const origAssign = window.assignNewProcedureRate;
+      if (typeof origAssign === "function") {
+        window.assignNewProcedureRate = function (procName, rate) {
+          const cleanName = String(procName || "").trim();
+          const key = normKey(cleanName);
+          const idx = appState.catalog.findIndex((c) => normKey(c.name) === key);
+          if (idx >= 0) appState.catalog[idx].rate = Number(rate);
+          else appState.catalog.push({ name: cleanName, rate: Number(rate) });
+          if (typeof saveAppState === "function") saveAppState();
+          return origAssign.apply(this, arguments);
+        };
+      }
+    }
+
+    const origRenderAll = window.renderAll;
+    if (typeof origRenderAll === "function") {
+      window.renderAll = function () {
+        cleanDemoClinicAndSyncList();
+        const res = origRenderAll.apply(this, arguments);
+        cleanDemoClinicAndSyncList();
+        mountClinicDeleteButton();
+        mountBrandLabelLeftOfLogo();
+        return res;
+      };
+    }
+
+    cleanDemoClinicAndSyncList();
+    mountClinicDeleteButton();
+    mountBrandLabelLeftOfLogo();
+    if (typeof renderAll === "function") renderAll();
+  })();
+</script>
 </body>
 </html>
