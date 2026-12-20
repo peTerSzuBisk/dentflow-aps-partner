@@ -4586,5 +4586,310 @@
     if (typeof renderAll === "function") renderAll();
   })();
 </script>
+  <script>
+  (() => {
+    const DEMO_CLINIC_LOWER = "klinika stomatologiczna demo";
+    const FIXED_CLINICS = [
+      "DENTINEO Gdańsk",
+      "Gabinet MedSpec Dental w Tczewie"
+    ];
+    const STORAGE_KEYS_TO_BACKUP = [
+      "ps_flow_uszaki_v23_state",
+      "ps_flow_uszaki_v21_state"
+    ];
+
+    const normKey = (s) => {
+      let out = String(s || "").toLowerCase().trim();
+      const map = { "ą": "a", "ć": "c", "ę": "e", "ł": "l", "ń": "n", "ó": "o", "ś": "s", "ź": "z", "ż": "z" };
+      out = out.replace(/[ąćęłńóśźż]/g, (c) => map[c] || c);
+      return out.replace(/[^a-z0-9]+/g, " ").trim();
+    };
+
+    const mountBrandLabelLeftOfLogo = () => {
+      const topbar = document.querySelector("header.topbar");
+      const logoBox = topbar && topbar.querySelector(".ps-flow-logo-img");
+      if (!topbar || !logoBox || document.getElementById("annaRosulDentistTag")) return;
+
+      const label = document.createElement("span");
+      label.id = "annaRosulDentistTag";
+      label.textContent = "Anna Rosuł Dentist";
+      label.style.cssText = [
+        "font-size:13px",
+        "font-weight:800",
+        "color:var(--text-secondary)",
+        "white-space:nowrap",
+        "margin-left:auto",
+        "padding-right:6px"
+      ].join(";");
+      topbar.style.flexWrap = "wrap";
+      topbar.insertBefore(label, logoBox);
+    };
+
+    const ensureClinicsAndDeleteUI = () => {
+      if (typeof appState === "undefined") return;
+      if (Array.isArray(appState.clinics)) {
+        appState.clinics = appState.clinics.filter(
+          (c) => String(c || "").trim().toLowerCase() !== DEMO_CLINIC_LOWER
+        );
+      } else {
+        appState.clinics = [];
+      }
+      FIXED_CLINICS.forEach((name) => {
+        if (!appState.clinics.some((c) => c.toLowerCase() === name.toLowerCase())) {
+          appState.clinics.push(name);
+        }
+      });
+
+      if (typeof getCurrentPeriodData === "function") {
+        const rec = getCurrentPeriodData();
+        if (rec && String(rec.clinicName || "").trim().toLowerCase() === DEMO_CLINIC_LOWER) {
+          rec.clinicName = "";
+          const mainInp = document.getElementById("clinicNameInput");
+          if (mainInp) mainInp.value = "";
+        }
+      }
+
+      const dl = document.getElementById("clinicsDatalist");
+      const sel = document.getElementById("savedClinicsSelect");
+      if (dl && typeof escapeHtml === "function") {
+        dl.innerHTML = appState.clinics
+          .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+          .join("");
+      }
+      if (sel && typeof escapeHtml === "function") {
+        const cur = (typeof getCurrentPeriodData === "function" && getCurrentPeriodData().clinicName) || "";
+        const opts = ['<option value="">-- Wybierz z zapisanych klinik --</option>']
+          .concat(appState.clinics.map((c) =>
+            `<option value="${escapeHtml(c)}"${c === cur ? " selected" : ""}>${escapeHtml(c)}</option>`
+          ));
+        sel.innerHTML = opts.join("");
+      }
+
+      const banner = document.getElementById("clinicBannerBox");
+      if (banner && !document.getElementById("manualClinicBox")) {
+        const box = document.createElement("div");
+        box.id = "manualClinicBox";
+        box.style.cssText = "flex:1 1 100%; display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; padding-top:8px; border-top:1px dashed var(--border);";
+        box.innerHTML = `
+          <label style="flex:1 1 240px; display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:700; color:var(--muted);">
+            Dopisz nową klinikę ręcznie
+            <input type="text" id="manualClinicInput" placeholder="np. Nowa Klinika Stomatologiczna" />
+          </label>
+          <button type="button" class="btn-sm primary" id="manualClinicAddBtn">Dodaj klinikę</button>
+          <button type="button" class="btn-sm btn-danger" id="manualClinicDeleteBtn">Usuń klinikę</button>
+        `;
+        banner.appendChild(box);
+
+        document.getElementById("manualClinicAddBtn").addEventListener("click", () => {
+          const inp = document.getElementById("manualClinicInput");
+          const val = (inp && inp.value || "").trim();
+          if (!val) return;
+          if (typeof registerClinicName === "function") registerClinicName(val);
+          const rec = typeof getCurrentPeriodData === "function" ? getCurrentPeriodData() : null;
+          if (rec) rec.clinicName = val;
+          const mainInp = document.getElementById("clinicNameInput");
+          if (mainInp) mainInp.value = val;
+          if (typeof saveAppState === "function") saveAppState();
+          ensureClinicsAndDeleteUI();
+          if (typeof renderAll === "function") renderAll();
+          if (inp) inp.value = "";
+          if (typeof showToast === "function") showToast("Dodano klinikę: " + val);
+        });
+
+        document.getElementById("manualClinicDeleteBtn").addEventListener("click", () => {
+          const selEl = document.getElementById("savedClinicsSelect");
+          const mainInp = document.getElementById("clinicNameInput");
+          const target = String((selEl && selEl.value) || (mainInp && mainInp.value) || "").trim();
+          if (!target) {
+            if (typeof showToast === "function") showToast("Wybierz lub wpisz klinikę do usunięcia.");
+            return;
+          }
+          appState.clinics = (appState.clinics || []).filter(
+            (c) => c.toLowerCase() !== target.toLowerCase()
+          );
+          const rec = typeof getCurrentPeriodData === "function" ? getCurrentPeriodData() : null;
+          if (rec && String(rec.clinicName || "").trim().toLowerCase() === target.toLowerCase()) {
+            rec.clinicName = "";
+            if (mainInp) mainInp.value = "";
+          }
+          if (typeof saveAppState === "function") saveAppState();
+          ensureClinicsAndDeleteUI();
+          if (typeof renderAll === "function") renderAll();
+          if (typeof showToast === "function") showToast("Usunięto klinikę: " + target);
+        });
+      }
+    };
+
+    const pickActiveStorageKey = () => {
+      for (const k of STORAGE_KEYS_TO_BACKUP) {
+        if (localStorage.getItem(k) !== null) return k;
+      }
+      return STORAGE_KEYS_TO_BACKUP[0];
+    };
+
+    const exportBackupJson = () => {
+      try {
+        const key = pickActiveStorageKey();
+        const rawState = typeof appState !== "undefined"
+          ? JSON.stringify(appState)
+          : localStorage.getItem(key);
+        const payload = {
+          app: "DentFlow - APS-Partner",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          exportedBy: typeof getCurrentActorName === "function" ? getCurrentActorName() : "Web",
+          storageKey: key,
+          state: rawState ? JSON.parse(rawState) : {}
+        };
+        const stamp = new Date().toISOString().slice(0, 10);
+        const blob = new Blob([JSON.stringify(payload, null, 2)], {
+          type: "application/json;charset=utf-8"
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `DentFlow-kopia-${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        if (typeof showToast === "function") {
+          showToast("Zapisano kopię .json do folderu Pobrane.");
+        }
+      } catch (err) {
+        if (typeof showToast === "function") showToast("Nie udało się utworzyć kopii zapasowej.");
+      }
+    };
+
+    const importBackupJson = (file) => {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || "{}"));
+          const nextState = data && data.state && typeof data.state === "object" ? data.state : data;
+          if (!nextState || typeof nextState !== "object" || !Array.isArray(nextState.catalog)) {
+            throw new Error("Nieprawidłowy format kopii");
+          }
+          const ok = window.confirm(
+            "Przywrócić kopię zapasową z pliku? Bieżące dane w pamięci zostaną zastąpione."
+          );
+          if (!ok) return;
+
+          const targetKey = data.storageKey || pickActiveStorageKey();
+          localStorage.setItem(targetKey, JSON.stringify(nextState));
+          if (typeof appState !== "undefined") appState = nextState;
+          if (typeof saveAppState === "function") saveAppState();
+          if (typeof renderAll === "function") renderAll();
+          if (typeof showToast === "function") showToast("Przywrócono kopię zapasową z pliku.");
+        } catch (err) {
+          if (typeof showToast === "function") showToast("Błąd odczytu pliku kopii zapasowej.");
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    };
+
+    const mountBackupBar = () => {
+      const historySection = document.getElementById("tab-historia");
+      const firstCard = historySection && historySection.querySelector(".section-card");
+      if (!firstCard || document.getElementById("offlineBackupBar")) return;
+
+      const bar = document.createElement("div");
+      bar.id = "offlineBackupBar";
+      bar.style.cssText = [
+        "display:flex",
+        "flex-wrap:wrap",
+        "justify-content:space-between",
+        "align-items:center",
+        "gap:10px",
+        "padding:12px 14px",
+        "margin-bottom:14px",
+        "border-radius:12px",
+        "background:var(--surface-2)",
+        "border:1px solid var(--border)"
+      ].join(";");
+
+      bar.innerHTML = `
+        <div>
+          <div style="font-size:13px;font-weight:800;color:var(--text);">Kopia zapasowa (.json)</div>
+          <div class="muted">Zapisuje pełny stan aplikacji do folderu Pobrane i pozwala go odtworzyć z pliku.</div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <button type="button" class="primary btn-sm" id="backupExportBtn">Zapisz kopię (.json)</button>
+          <label class="file-btn btn-sm" for="backupImportInput">Odtwórz z pliku</label>
+          <input type="file" id="backupImportInput" accept=".json,application/json" style="display:none;" />
+        </div>
+      `;
+      firstCard.insertBefore(bar, firstCard.firstChild);
+
+      document.getElementById("backupExportBtn").addEventListener("click", exportBackupJson);
+      document.getElementById("backupImportInput").addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        importBackupJson(f);
+        e.target.value = "";
+      });
+    };
+
+    // Wyłączenie sprawdzania literówek, spacji i podobieństwa nazwisk; nowe procedury = czerwone do czasu przypisania
+    if (typeof appState !== "undefined" && Array.isArray(appState.catalog)) {
+      window.findCatalogMatchInfo = function (procName) {
+        const trimmed = String(procName || "").trim();
+        if (!trimmed) {
+          return { status: "empty", rate: null, matchedName: null, typoNote: null, issueKind: null };
+        }
+        const key = normKey(trimmed);
+        for (let i = 0; i < appState.catalog.length; i++) {
+          const catItem = appState.catalog[i];
+          if (catItem.name.trim() === trimmed || normKey(catItem.name) === key) {
+            return {
+              status: "exact",
+              issueKind: null,
+              rate: Number(catItem.rate),
+              matchedName: catItem.name.trim(),
+              typoNote: null
+            };
+          }
+        }
+        return {
+          status: "unassigned",
+          issueKind: "unassigned",
+          rate: null,
+          matchedName: null,
+          typoNote: null
+        };
+      };
+    }
+    if (typeof detectPersonSimilarity === "function") window.detectPersonSimilarity = () => null;
+    if (typeof detectTechDescAnomaly === "function") window.detectTechDescAnomaly = () => null;
+
+    const origCompute = window.computeEngine;
+    if (typeof origCompute === "function") {
+      window.computeEngine = function () {
+        const eng = origCompute.apply(this, arguments);
+        if (eng && Array.isArray(eng.issues)) {
+          eng.issues = eng.issues.filter((i) => i.severity !== "warn" && !String(i.id || "").startsWith("dup-name-"));
+        }
+        return eng;
+      };
+    }
+
+    const origRenderAll = window.renderAll;
+    if (typeof origRenderAll === "function") {
+      window.renderAll = function () {
+        ensureClinicsAndDeleteUI();
+        const res = origRenderAll.apply(this, arguments);
+        ensureClinicsAndDeleteUI();
+        mountBrandLabelLeftOfLogo();
+        mountBackupBar();
+        return res;
+      };
+    }
+
+    ensureClinicsAndDeleteUI();
+    mountBrandLabelLeftOfLogo();
+    mountBackupBar();
+    if (typeof renderAll === "function") renderAll();
+  })();
+</script>
 </body>
 </html>
