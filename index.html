@@ -4273,5 +4273,33 @@
     syncAuthView();
     renderAll();
   </script>
+    applyUserTheme();
+  syncAuthView();
+  renderAll();
+</script>
+<script>
+  (() => {
+    const brand = "DentFlow APS-Partner";
+    document.title = brand;
+
+    const loginTitle = document.getElementById("loginTitle");
+    if (loginTitle) loginTitle.textContent = brand;
+
+    const loginSub = document.querySelector(".login-subtitle");
+    if (loginSub) loginSub.textContent = "Zaloguj się, aby przejść do aplikacji";
+
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const next = node.nodeValue
+        .replace(/USZAKI\s*-\s*PS\s*FLOW/gi, brand)
+        .replace(/PS\s*FLOW/gi, brand);
+      if (next !== node.nodeValue) node.nodeValue = next;
+    }
+  })();
+</script>
+</body>
+</html>
+
 </body>
 </html>
