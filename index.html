@@ -906,6 +906,45 @@
     body.auth-locked .wrap {
       visibility: hidden;
     }
+  
+    .pw-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 3000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(15, 23, 42, 0.52);
+    }
+    .pw-modal-backdrop.show { display: flex; }
+    .pw-modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+    }
+    .pw-modal-title { font-size: 17px; font-weight: 900; margin-bottom: 4px; }
+    .pw-modal-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
+    .pw-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
+    .pw-field label { font-size: 12px; font-weight: 800; color: var(--text-secondary); }
+    .pw-field input { width: 100%; min-height: 40px; }
+    .pw-modal-msg {
+      display: none;
+      padding: 9px 11px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .pw-modal-msg.err { display: block; background: var(--err-bg); color: var(--err-text); border: 1px solid var(--err-border); }
+    .pw-modal-msg.ok { display: block; background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+    .pw-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
   </style>
 </head>
 <body>
@@ -946,6 +985,7 @@
           </svg>
           <span style="font-size:12px; font-weight:800; color:var(--muted);">Zalogowana:</span>
           <span class="logged-user-pill" id="loggedUserLabel">-</span>
+          <button type="button" class="btn-sm" onclick="openChangePasswordModal()" style="margin-left:4px;">Zmień hasło</button>
           <button type="button" class="btn-sm" onclick="handleLogout()" style="margin-left:4px;">Wyloguj</button>
         </div>
 
@@ -1320,6 +1360,33 @@
         </div>
       </div>
     </section>
+  </div>
+
+  
+  <div class="pw-modal-backdrop" id="changePwModal" role="dialog" aria-modal="true" aria-labelledby="changePwTitle">
+    <div class="pw-modal-card">
+      <div class="pw-modal-title" id="changePwTitle">Zmiana hasła</div>
+      <div class="pw-modal-sub" id="changePwSub">Zmiana hasła dotyczy wyłącznie tego konta na tym komputerze.</div>
+      <div class="pw-modal-msg" id="changePwMsg" role="alert"></div>
+      <form id="changePwForm" onsubmit="handleChangePasswordSubmit(event)" autocomplete="off">
+        <div class="pw-field">
+          <label for="pwCurrentInput">Obecne hasło</label>
+          <input type="password" id="pwCurrentInput" required />
+        </div>
+        <div class="pw-field">
+          <label for="pwNewInput">Nowe hasło (min. 6 znaków)</label>
+          <input type="password" id="pwNewInput" minlength="6" required />
+        </div>
+        <div class="pw-field">
+          <label for="pwConfirmInput">Powtórz nowe hasło</label>
+          <input type="password" id="pwConfirmInput" minlength="6" required />
+        </div>
+        <div class="pw-modal-actions">
+          <button type="button" onclick="closeChangePasswordModal()">Anuluj</button>
+          <button type="submit" class="primary">Zapisz nowe hasło</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <div class="toast" id="toastEl"></div>
@@ -2088,10 +2155,36 @@
 
     /* ================= LOGOWANIE (prosty wariant testowy) ================= */
     const SESSION_KEY = "ps_flow_uszaki_auth_session";
+    const CUSTOM_PASSWORDS_KEY = "ps_flow_uszaki_custom_passwords_v1";
     const APP_USERS = {
       ania: { password: "uszaki2026", displayName: "Ania" },
       marta: { password: "uszaki2026", displayName: "Marta" }
     };
+
+    function loadCustomPasswords() {
+      try {
+        const raw = localStorage.getItem(CUSTOM_PASSWORDS_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveCustomPasswords(map) {
+      localStorage.setItem(CUSTOM_PASSWORDS_KEY, JSON.stringify(map || {}));
+    }
+
+    function getActivePasswordForUser(login) {
+      const key = String(login || "").trim().toLowerCase();
+      if (!APP_USERS[key]) return null;
+      const custom = loadCustomPasswords();
+      if (Object.prototype.hasOwnProperty.call(custom, key) && typeof custom[key] === "string" && custom[key].length > 0) {
+        return custom[key];
+      }
+      return APP_USERS[key].password;
+    }
 
     function getLoggedInUser() {
       try {
@@ -2125,8 +2218,9 @@
       const errBox = document.getElementById("loginErrorBox");
       const login = String(userInp.value || "").trim().toLowerCase();
       const pw = String(pwInp.value || "");
+      const activePw = getActivePasswordForUser(login);
 
-      if (APP_USERS[login] && APP_USERS[login].password === pw) {
+      if (APP_USERS[login] && activePw !== null && activePw === pw) {
         const sessionData = JSON.stringify({ login: login, loggedAt: new Date().toISOString() });
         sessionStorage.setItem(SESSION_KEY, sessionData);
         localStorage.setItem(SESSION_KEY, sessionData);
@@ -2140,6 +2234,70 @@
         pwInp.value = "";
         pwInp.focus();
       }
+    }
+
+    function openChangePasswordModal() {
+      const u = getLoggedInUser();
+      if (!u) {
+        showToast("Najpierw zaloguj się na swoje konto.");
+        return;
+      }
+      const modal = document.getElementById("changePwModal");
+      const title = document.getElementById("changePwTitle");
+      const sub = document.getElementById("changePwSub");
+      const msg = document.getElementById("changePwMsg");
+      if (title) title.textContent = "Zmiana hasła - " + u.displayName;
+      if (sub) sub.textContent = "Nowe hasło zapisze się lokalnie dla konta „" + u.login + "” na tym komputerze (działa offline).";
+      if (msg) { msg.className = "pw-modal-msg"; msg.textContent = ""; }
+      const form = document.getElementById("changePwForm");
+      if (form) form.reset();
+      if (modal) modal.classList.add("show");
+      const curInp = document.getElementById("pwCurrentInput");
+      if (curInp) curInp.focus();
+    }
+
+    function closeChangePasswordModal() {
+      const modal = document.getElementById("changePwModal");
+      if (modal) modal.classList.remove("show");
+    }
+
+    function handleChangePasswordSubmit(e) {
+      e.preventDefault();
+      const u = getLoggedInUser();
+      const msg = document.getElementById("changePwMsg");
+      if (!u) return;
+
+      const curPw = String(document.getElementById("pwCurrentInput").value || "");
+      const newPw = String(document.getElementById("pwNewInput").value || "");
+      const confirmPw = String(document.getElementById("pwConfirmInput").value || "");
+      const activePw = getActivePasswordForUser(u.login);
+
+      if (curPw !== activePw) {
+        msg.className = "pw-modal-msg err";
+        msg.textContent = "Obecne hasło jest nieprawidłowe.";
+        return;
+      }
+      if (newPw.length < 6) {
+        msg.className = "pw-modal-msg err";
+        msg.textContent = "Nowe hasło musi mieć co najmniej 6 znaków.";
+        return;
+      }
+      if (newPw !== confirmPw) {
+        msg.className = "pw-modal-msg err";
+        msg.textContent = "Nowe hasło i jego powtórzenie nie są takie same.";
+        return;
+      }
+
+      const custom = loadCustomPasswords();
+      custom[u.login] = newPw;
+      saveCustomPasswords(custom);
+
+      msg.className = "pw-modal-msg ok";
+      msg.textContent = "Hasło dla konta " + u.displayName + " zostało zmienione.";
+      showToast("Zapisano nowe hasło dla konta: " + u.displayName);
+      setTimeout(() => {
+        closeChangePasswordModal();
+      }, 900);
     }
 
     function handleLogout() {
@@ -4598,7 +4756,7 @@
             fetch("./index.html", { cache: "no-store" })
               .then((res) => {
                 if (res && res.ok) {
-                  return caches.open("dentflow-aps-v2").then((c) => Promise.all([
+                  return caches.open("dentflow-aps-v3").then((c) => Promise.all([
                     c.put("./index.html", res.clone()),
                     c.put("./", res)
                   ]));
