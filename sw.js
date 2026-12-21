@@ -1,4 +1,4 @@
-const CACHE_NAME = "dentflow-aps-v1";
+const CACHE_NAME = "dentflow-aps-v2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

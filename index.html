@@ -4033,7 +4033,254 @@
       ]);
       const xmlTable = "<html><head><meta charset=\"UTF-8\"/></head><body><table border=\"1\">" +
         rows.map((r) => "<tr>" + r.map((c) => "<td>" + escapeHtml(c) + "</td>").join("") + "</tr>").join("") +
-        "</table>
+        "</table></body></html>";
+      const safeClinic = String(h.clinicName || "klinika").replace(/[^a-zA-Z0-9_-]+/g, "_");
+      triggerDownloadBlob("DentFlow-APS-Partner-Historia-" + h.period + "-" + safeClinic + ".xls", "application/vnd.ms-excel;charset=utf-8;", xmlTable);
+      showToast("Wyeksportowano rozliczenie z Historii do Excel.");
+    }
+
+    function exportHistoryRecordPdf(recId) {
+      const h = appState.history.find((x) => x.id === recId);
+      if (!h) return;
+      const win = window.open("", "_blank");
+      if (!win) {
+        showToast("Zezwól na otwarcie okna podglądu wydruku PDF.");
+        return;
+      }
+      let sumItems = 0, sumGross = 0, sumInterCut = 0, sumPool40 = 0, sumPool45 = 0, sumTech = 0, sumComm40 = 0, sumComm45 = 0, sumTotal = 0;
+      const bodyRows = h.patients.map((p, idx) => {
+        sumItems += Number(p.itemsCount || 0);
+        sumGross = round2(sumGross + Number(p.gross || 0));
+        sumInterCut = round2(sumInterCut + Number(p.interCut || 0));
+        sumPool40 = round2(sumPool40 + Number(p.pool40 || 0));
+        sumPool45 = round2(sumPool45 + Number(p.pool45 || 0));
+        sumTech = round2(sumTech + Number(p.appliedTech || 0));
+        sumComm40 = round2(sumComm40 + Number(p.comm40 || 0));
+        sumComm45 = round2(sumComm45 + Number(p.comm45 || 0));
+        sumTotal = round2(sumTotal + Number(p.totalComm || 0));
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td>${escapeHtml(p.name)}</td>
+            <td class="num">${p.itemsCount}</td>
+            <td class="num">${fmtPLN(p.gross)}</td>
+            <td class="num">${p.interPct > 0 ? p.interPct + "% (-" + fmtPLN(p.interCut) + ")" : "-"}</td>
+            <td class="num">${fmtPLN(p.pool40)}</td>
+            <td class="num">${fmtPLN(p.pool45)}</td>
+            <td class="num">${fmtPLN(p.appliedTech)}</td>
+            <td class="num">${fmtPLN(p.comm40)}</td>
+            <td class="num">${fmtPLN(p.comm45)}</td>
+            <td class="num"><strong>${fmtPLN(p.totalComm)}</strong></td>
+          </tr>
+        `;
+      }).join("");
+
+      win.document.write(`
+        <!DOCTYPE html><html lang="pl"><head><meta charset="UTF-8"/><title>DentFlow - APS-Partner - Historia PDF</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 20px; color: #0f172a; }
+          h1 { font-size: 19px; margin-bottom: 4px; }
+          .meta { color: #334155; font-size: 13px; margin-bottom: 14px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+          th { background: #f1f5f9; }
+          .num { text-align: right; white-space: nowrap; }
+          tfoot td { font-weight: bold; background: #e2e8f0; border-top: 2px solid #0f172a; }
+        </style></head><body>
+          <h1>DentFlow - APS-Partner - Zestawienie rozliczenia (Historia)</h1>
+          <div class="meta">
+            <strong>Klinika:</strong> ${escapeHtml(h.clinicName)} &nbsp;|&nbsp;
+            <strong>Okres:</strong> ${escapeHtml(h.periodLabel)} &nbsp;|&nbsp;
+            <strong>Kwota końcowa na fakturę:</strong> <strong>${fmtPLN(h.invoiceAmount)}</strong>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Lp.</th><th>Pacjent</th><th class="num">Zab.</th><th class="num">Brutto</th>
+                <th class="num">Pośrednik</th><th class="num">Pula 40%</th><th class="num">Pula 45%</th>
+                <th class="num">Technika</th><th class="num">Prowizja 40%</th><th class="num">Prowizja 45%</th><th class="num">Razem</th>
+              </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2">SUMA (${escapeHtml(h.clinicName)} • ${escapeHtml(h.periodLabel)})</td>
+                <td class="num">${sumItems}</td>
+                <td class="num">${fmtPLN(sumGross)}</td>
+                <td class="num">-${fmtPLN(sumInterCut)}</td>
+                <td class="num">${fmtPLN(sumPool40)}</td>
+                <td class="num">${fmtPLN(sumPool45)}</td>
+                <td class="num">${fmtPLN(sumTech)}</td>
+                <td class="num">${fmtPLN(sumComm40)}</td>
+                <td class="num">${fmtPLN(sumComm45)}</td>
+                <td class="num">${fmtPLN(sumTotal)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <script>window.onload = function(){ window.print(); };<\/script>
+        </body></html>
+      `);
+      win.document.close();
+      showToast("Otwarto podgląd PDF dla wybranego rozliczenia.");
+    }
+
+    function copyHistoryInvoice(txt) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast("Skopiowano kwotę: " + txt + " zł"));
+      } else {
+        showToast("Kwota: " + txt + " zł");
+      }
+    }
+
+    /* ================= EXPORTS ================= */
+    function triggerDownloadBlob(filename, mime, content) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportSummaryExcel() {
+      const rec = getCurrentPeriodData();
+      const eng = computeEngine();
+      const clinic = (rec.clinicName || "").trim() || "Brak-kliniki";
+      const rowsHtml = [
+        ["Klinika", clinic],
+        ["Okres", formatPeriodBadge(appState.currentPeriod)],
+        ["Brutto FelgDent", fmtNumPlain(eng.totalGross)],
+        ["Potrącenia pośredników", fmtNumPlain(eng.totalInter)],
+        ["Pula Nieprotetyczne 40%", fmtNumPlain(eng.totalPool40)],
+        ["Prowizja 40%", fmtNumPlain(eng.comm40Total)],
+        ["Pula Protetyczne 45%", fmtNumPlain(eng.totalPool45)],
+        ["Koszty techniczne", fmtNumPlain(eng.totalTech)],
+        ["Podstawa Protetyczne 45% netto", fmtNumPlain(eng.netPool45)],
+        ["Prowizja 45%", fmtNumPlain(eng.comm45Total)],
+        ["KWOTA KOŃCOWA NA FAKTURĘ", fmtNumPlain(eng.invoiceAmount)],
+        [],
+        ["Pacjent", "Zabiegów", "Brutto", "Pośrednik %", "Potrącenie pośr.", "Pula 40%", "Pula 45%", "Koszt tech.", "Prowizja 40%", "Prowizja 45%", "Razem"]
+      ];
+      eng.patients.forEach((p) => {
+        rowsHtml.push([
+          p.name, p.items.length, fmtNumPlain(p.gross), p.interPct + "%", fmtNumPlain(p.interCut),
+          fmtNumPlain(p.pool40), fmtNumPlain(p.pool45), fmtNumPlain(p.appliedTech),
+          fmtNumPlain(p.comm40), fmtNumPlain(p.comm45), fmtNumPlain(p.totalComm)
+        ]);
+      });
+
+      const xmlTable = "<html><head><meta charset=\"UTF-8\"/></head><body><table border=\"1\">" +
+        rowsHtml.map((r) => "<tr>" + r.map((c) => "<td>" + escapeHtml(c) + "</td>").join("") + "</tr>").join("") +
+        "</table></body></html>";
+
+      triggerDownloadBlob("DentFlow-APS-Partner-" + appState.currentPeriod + "-" + clinic.replace(/[^a-zA-Z0-9_-]+/g, "_") + ".xls", "application/vnd.ms-excel;charset=utf-8;", xmlTable);
+      showToast("Wyeksportowano plik do Excela.");
+    }
+
+    function exportSummaryPdf() {
+      const rec = getCurrentPeriodData();
+      const eng = computeEngine();
+      const clinic = (rec.clinicName || "").trim() || "Nie podano";
+      const printWin = window.open("", "_blank");
+      if (!printWin) {
+        showToast("Zezwól na otwarcie okna podglądu wydruku PDF.");
+        return;
+      }
+      printWin.document.write(`
+        <!DOCTYPE html><html lang="pl"><head><meta charset="UTF-8"/><title>DentFlow - APS-Partner - Zestawienie PDF</title>
+        <style>
+          body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
+          h1 { font-size: 20px; margin-bottom: 6px; }
+          p { color: #475569; font-size: 13px; margin-bottom: 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+          th { background: #f1f5f9; }
+          .num { text-align: right; }
+          .total-row { font-weight: bold; background: #eff6ff; }
+        </style></head><body>
+          <h1>DentFlow - APS-Partner - Zestawienie rozliczeniowe</h1>
+          <p>Klinika: <strong>${escapeHtml(clinic)}</strong> • Okres: <strong>${escapeHtml(formatPeriodBadge(appState.currentPeriod))}</strong></p>
+          <table>
+            <thead><tr><th>Pozycja rozliczeniowa</th><th class="num">Wartość</th></tr></thead>
+            <tbody>
+              <tr><td>Suma brutto z FelgDent</td><td class="num">${fmtPLN(eng.totalGross)}</td></tr>
+              <tr><td>Potrącenia pośredników</td><td class="num">-${fmtPLN(eng.totalInter)}</td></tr>
+              <tr><td>Pula Nieprotetyczne (40%) • Prowizja 40%</td><td class="num">${fmtPLN(eng.totalPool40)} • <strong>${fmtPLN(eng.comm40Total)}</strong></td></tr>
+              <tr><td>Pula Protetyczne (45%) minus technika (${fmtPLN(eng.totalTech)}) • Prowizja 45%</td><td class="num">${fmtPLN(eng.netPool45)} • <strong>${fmtPLN(eng.comm45Total)}</strong></td></tr>
+              <tr class="total-row"><td>KWOTA KOŃCOWA NA FAKTURĘ</td><td class="num">${fmtPLN(eng.invoiceAmount)}</td></tr>
+            </tbody>
+          </table>
+          <script>window.onload = function(){ window.print(); };<\/script>
+        </body></html>
+      `);
+      printWin.document.close();
+      showToast("Otwarto formatkę eksportu PDF.");
+    }
+
+    function exportApprovedTechTable() {
+      const rec = getCurrentPeriodData();
+      const eng = computeEngine();
+      const clinic = (rec.clinicName || "").trim() || "Brak-kliniki";
+      const appMode = rec.approvedTabs && rec.approvedTabs.technika ? rec.approvedTabs.technika : rec.techMode;
+      const rows = [
+        ["Klinika", clinic],
+        ["Okres", formatPeriodBadge(appState.currentPeriod)],
+        ["Tryb zatwierdzenia kroku 4", appMode === "global" ? "Suma globalna" : "Kontrola po pacjencie"],
+        []
+      ];
+      if (rec.techMode === "global") {
+        rows.push(["Pozycja", "Kwota"]);
+        rows.push(["Łączny koszt techniczny (tryb globalny)", fmtNumPlain(eng.totalTech)]);
+      } else {
+        rows.push(["Pacjent", "Opis", "Ilość", "Kwota", "Status"]);
+        eng.techItemAudits.filter((a) => a.item.status !== "rejected").forEach((a) => {
+          rows.push([a.item.patient, a.item.desc, a.qty, fmtNumPlain(a.amount), a.item.status]);
+        });
+        rows.push(["SUMA Z PLIKU", "", "", fmtNumPlain(eng.techFileSum), ""]);
+        rows.push(["SUMA ZATWIERDZONA", "", "", fmtNumPlain(eng.techApprovedSum), ""]);
+        rows.push(["SUMA ODRZUCONA", "", "", fmtNumPlain(eng.techRejectedSum), ""]);
+      }
+      const csvStr = "\uFEFF" + rows.map((r) => r.map((c) => '"' + String(c === null || c === undefined ? "" : c).replace(/"/g, '""') + '"').join(";")).join("\n");
+      triggerDownloadBlob("DentFlow-APS-Partner-" + appState.currentPeriod + "-tabela-koszty-techniczne.csv", "text/csv;charset=utf-8;", csvStr);
+      showToast("Wyeksportowano tabelę kosztów technicznych.");
+    }
+
+    function exportTechCsv() {
+      exportApprovedTechTable();
+    }
+
+    function renderAll() {
+      const eng = computeEngine();
+      renderNavigationAndApproval(eng);
+      renderCatalogPanel(eng);
+      renderImportPanel(eng);
+      renderPatientsPanel(eng);
+      renderTechPanel(eng);
+      renderControlPanel(eng);
+      renderSummaryPanel(eng);
+      renderHistoryPanel();
+      renderClearStepPanel(eng);
+    }
+
+    function renderClearStepPanel(eng) {
+      const box = document.getElementById("clearStepSummaryBox");
+      if (!box) return;
+      const curEng = eng || computeEngine();
+      const rec = getCurrentPeriodData();
+      const clinic = (rec.clinicName || "").trim() || "Brak nazwy kliniki";
+      box.innerHTML =
+        "Aktywny okres: <strong>" + escapeHtml(formatPeriodBadge(appState.currentPeriod)) + "</strong> • " +
+        "Klinika: <strong>" + escapeHtml(clinic) + "</strong> • " +
+        "Pozycji: <strong>" + rec.rows.length + "</strong> • " +
+        "Pacjentów: <strong>" + curEng.patients.length + "</strong> • " +
+        "Kwota na fakturę: <strong>" + fmtPLN(curEng.invoiceAmount) + "</strong>";
+    }
+
+    applyUserTheme();
+    syncAuthView();
+    renderAll();
+  </script>
   <script>
     (() => {
       const DEMO_CLINIC_LOWER = "klinika stomatologiczna demo";
@@ -4344,7 +4591,21 @@
     (() => {
       if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
         window.addEventListener("load", () => {
-          navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+          navigator.serviceWorker.register("./sw.js", { scope: "./" }).then((reg) => {
+            if (reg && typeof reg.update === "function") reg.update().catch(() => {});
+          }).catch(() => {});
+          if ("caches" in window && navigator.onLine) {
+            fetch("./index.html", { cache: "no-store" })
+              .then((res) => {
+                if (res && res.ok) {
+                  return caches.open("dentflow-aps-v2").then((c) => Promise.all([
+                    c.put("./index.html", res.clone()),
+                    c.put("./", res)
+                  ]));
+                }
+              })
+              .catch(() => {});
+          }
         });
       }
 
@@ -4383,254 +4644,6 @@
         if (typeof showToast === "function") showToast("Zainstalowano DentFlow na tym komputerze.");
       });
     })();
-  </script>
-</body></html>";
-      const safeClinic = String(h.clinicName || "klinika").replace(/[^a-zA-Z0-9_-]+/g, "_");
-      triggerDownloadBlob("DentFlow-APS-Partner-Historia-" + h.period + "-" + safeClinic + ".xls", "application/vnd.ms-excel;charset=utf-8;", xmlTable);
-      showToast("Wyeksportowano rozliczenie z Historii do Excel.");
-    }
-
-    function exportHistoryRecordPdf(recId) {
-      const h = appState.history.find((x) => x.id === recId);
-      if (!h) return;
-      const win = window.open("", "_blank");
-      if (!win) {
-        showToast("Zezwól na otwarcie okna podglądu wydruku PDF.");
-        return;
-      }
-      let sumItems = 0, sumGross = 0, sumInterCut = 0, sumPool40 = 0, sumPool45 = 0, sumTech = 0, sumComm40 = 0, sumComm45 = 0, sumTotal = 0;
-      const bodyRows = h.patients.map((p, idx) => {
-        sumItems += Number(p.itemsCount || 0);
-        sumGross = round2(sumGross + Number(p.gross || 0));
-        sumInterCut = round2(sumInterCut + Number(p.interCut || 0));
-        sumPool40 = round2(sumPool40 + Number(p.pool40 || 0));
-        sumPool45 = round2(sumPool45 + Number(p.pool45 || 0));
-        sumTech = round2(sumTech + Number(p.appliedTech || 0));
-        sumComm40 = round2(sumComm40 + Number(p.comm40 || 0));
-        sumComm45 = round2(sumComm45 + Number(p.comm45 || 0));
-        sumTotal = round2(sumTotal + Number(p.totalComm || 0));
-        return `
-          <tr>
-            <td>${idx + 1}</td>
-            <td>${escapeHtml(p.name)}</td>
-            <td class="num">${p.itemsCount}</td>
-            <td class="num">${fmtPLN(p.gross)}</td>
-            <td class="num">${p.interPct > 0 ? p.interPct + "% (-" + fmtPLN(p.interCut) + ")" : "-"}</td>
-            <td class="num">${fmtPLN(p.pool40)}</td>
-            <td class="num">${fmtPLN(p.pool45)}</td>
-            <td class="num">${fmtPLN(p.appliedTech)}</td>
-            <td class="num">${fmtPLN(p.comm40)}</td>
-            <td class="num">${fmtPLN(p.comm45)}</td>
-            <td class="num"><strong>${fmtPLN(p.totalComm)}</strong></td>
-          </tr>
-        `;
-      }).join("");
-
-      win.document.write(`
-        <!DOCTYPE html><html lang="pl"><head><meta charset="UTF-8"/><title>DentFlow - APS-Partner - Historia PDF</title>
-        <style>
-          body { font-family: Arial, sans-serif; padding: 20px; color: #0f172a; }
-          h1 { font-size: 19px; margin-bottom: 4px; }
-          .meta { color: #334155; font-size: 13px; margin-bottom: 14px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-          th { background: #f1f5f9; }
-          .num { text-align: right; white-space: nowrap; }
-          tfoot td { font-weight: bold; background: #e2e8f0; border-top: 2px solid #0f172a; }
-        </style></head><body>
-          <h1>DentFlow - APS-Partner - Zestawienie rozliczenia (Historia)</h1>
-          <div class="meta">
-            <strong>Klinika:</strong> ${escapeHtml(h.clinicName)} &nbsp;|&nbsp;
-            <strong>Okres:</strong> ${escapeHtml(h.periodLabel)} &nbsp;|&nbsp;
-            <strong>Kwota końcowa na fakturę:</strong> <strong>${fmtPLN(h.invoiceAmount)}</strong>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Lp.</th><th>Pacjent</th><th class="num">Zab.</th><th class="num">Brutto</th>
-                <th class="num">Pośrednik</th><th class="num">Pula 40%</th><th class="num">Pula 45%</th>
-                <th class="num">Technika</th><th class="num">Prowizja 40%</th><th class="num">Prowizja 45%</th><th class="num">Razem</th>
-              </tr>
-            </thead>
-            <tbody>${bodyRows}</tbody>
-            <tfoot>
-              <tr>
-                <td colspan="2">SUMA (${escapeHtml(h.clinicName)} • ${escapeHtml(h.periodLabel)})</td>
-                <td class="num">${sumItems}</td>
-                <td class="num">${fmtPLN(sumGross)}</td>
-                <td class="num">-${fmtPLN(sumInterCut)}</td>
-                <td class="num">${fmtPLN(sumPool40)}</td>
-                <td class="num">${fmtPLN(sumPool45)}</td>
-                <td class="num">${fmtPLN(sumTech)}</td>
-                <td class="num">${fmtPLN(sumComm40)}</td>
-                <td class="num">${fmtPLN(sumComm45)}</td>
-                <td class="num">${fmtPLN(sumTotal)}</td>
-              </tr>
-            </tfoot>
-          </table>
-          <script>window.onload = function(){ window.print(); };<\/script>
-        </body></html>
-      `);
-      win.document.close();
-      showToast("Otwarto podgląd PDF dla wybranego rozliczenia.");
-    }
-
-    function copyHistoryInvoice(txt) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(() => showToast("Skopiowano kwotę: " + txt + " zł"));
-      } else {
-        showToast("Kwota: " + txt + " zł");
-      }
-    }
-
-    /* ================= EXPORTS ================= */
-    function triggerDownloadBlob(filename, mime, content) {
-      const blob = new Blob([content], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function exportSummaryExcel() {
-      const rec = getCurrentPeriodData();
-      const eng = computeEngine();
-      const clinic = (rec.clinicName || "").trim() || "Brak-kliniki";
-      const rowsHtml = [
-        ["Klinika", clinic],
-        ["Okres", formatPeriodBadge(appState.currentPeriod)],
-        ["Brutto FelgDent", fmtNumPlain(eng.totalGross)],
-        ["Potrącenia pośredników", fmtNumPlain(eng.totalInter)],
-        ["Pula Nieprotetyczne 40%", fmtNumPlain(eng.totalPool40)],
-        ["Prowizja 40%", fmtNumPlain(eng.comm40Total)],
-        ["Pula Protetyczne 45%", fmtNumPlain(eng.totalPool45)],
-        ["Koszty techniczne", fmtNumPlain(eng.totalTech)],
-        ["Podstawa Protetyczne 45% netto", fmtNumPlain(eng.netPool45)],
-        ["Prowizja 45%", fmtNumPlain(eng.comm45Total)],
-        ["KWOTA KOŃCOWA NA FAKTURĘ", fmtNumPlain(eng.invoiceAmount)],
-        [],
-        ["Pacjent", "Zabiegów", "Brutto", "Pośrednik %", "Potrącenie pośr.", "Pula 40%", "Pula 45%", "Koszt tech.", "Prowizja 40%", "Prowizja 45%", "Razem"]
-      ];
-      eng.patients.forEach((p) => {
-        rowsHtml.push([
-          p.name, p.items.length, fmtNumPlain(p.gross), p.interPct + "%", fmtNumPlain(p.interCut),
-          fmtNumPlain(p.pool40), fmtNumPlain(p.pool45), fmtNumPlain(p.appliedTech),
-          fmtNumPlain(p.comm40), fmtNumPlain(p.comm45), fmtNumPlain(p.totalComm)
-        ]);
-      });
-
-      const xmlTable = "<html><head><meta charset=\"UTF-8\"/></head><body><table border=\"1\">" +
-        rowsHtml.map((r) => "<tr>" + r.map((c) => "<td>" + escapeHtml(c) + "</td>").join("") + "</tr>").join("") +
-        "</table></body></html>";
-
-      triggerDownloadBlob("DentFlow-APS-Partner-" + appState.currentPeriod + "-" + clinic.replace(/[^a-zA-Z0-9_-]+/g, "_") + ".xls", "application/vnd.ms-excel;charset=utf-8;", xmlTable);
-      showToast("Wyeksportowano plik do Excela.");
-    }
-
-    function exportSummaryPdf() {
-      const rec = getCurrentPeriodData();
-      const eng = computeEngine();
-      const clinic = (rec.clinicName || "").trim() || "Nie podano";
-      const printWin = window.open("", "_blank");
-      if (!printWin) {
-        showToast("Zezwól na otwarcie okna podglądu wydruku PDF.");
-        return;
-      }
-      printWin.document.write(`
-        <!DOCTYPE html><html lang="pl"><head><meta charset="UTF-8"/><title>DentFlow - APS-Partner - Zestawienie PDF</title>
-        <style>
-          body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
-          h1 { font-size: 20px; margin-bottom: 6px; }
-          p { color: #475569; font-size: 13px; margin-bottom: 16px; }
-          table { width: 100%; border-collapse: collapse; font-size: 13px; }
-          th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-          th { background: #f1f5f9; }
-          .num { text-align: right; }
-          .total-row { font-weight: bold; background: #eff6ff; }
-        </style></head><body>
-          <h1>DentFlow - APS-Partner - Zestawienie rozliczeniowe</h1>
-          <p>Klinika: <strong>${escapeHtml(clinic)}</strong> • Okres: <strong>${escapeHtml(formatPeriodBadge(appState.currentPeriod))}</strong></p>
-          <table>
-            <thead><tr><th>Pozycja rozliczeniowa</th><th class="num">Wartość</th></tr></thead>
-            <tbody>
-              <tr><td>Suma brutto z FelgDent</td><td class="num">${fmtPLN(eng.totalGross)}</td></tr>
-              <tr><td>Potrącenia pośredników</td><td class="num">-${fmtPLN(eng.totalInter)}</td></tr>
-              <tr><td>Pula Nieprotetyczne (40%) • Prowizja 40%</td><td class="num">${fmtPLN(eng.totalPool40)} • <strong>${fmtPLN(eng.comm40Total)}</strong></td></tr>
-              <tr><td>Pula Protetyczne (45%) minus technika (${fmtPLN(eng.totalTech)}) • Prowizja 45%</td><td class="num">${fmtPLN(eng.netPool45)} • <strong>${fmtPLN(eng.comm45Total)}</strong></td></tr>
-              <tr class="total-row"><td>KWOTA KOŃCOWA NA FAKTURĘ</td><td class="num">${fmtPLN(eng.invoiceAmount)}</td></tr>
-            </tbody>
-          </table>
-          <script>window.onload = function(){ window.print(); };<\/script>
-        </body></html>
-      `);
-      printWin.document.close();
-      showToast("Otwarto formatkę eksportu PDF.");
-    }
-
-    function exportApprovedTechTable() {
-      const rec = getCurrentPeriodData();
-      const eng = computeEngine();
-      const clinic = (rec.clinicName || "").trim() || "Brak-kliniki";
-      const appMode = rec.approvedTabs && rec.approvedTabs.technika ? rec.approvedTabs.technika : rec.techMode;
-      const rows = [
-        ["Klinika", clinic],
-        ["Okres", formatPeriodBadge(appState.currentPeriod)],
-        ["Tryb zatwierdzenia kroku 4", appMode === "global" ? "Suma globalna" : "Kontrola po pacjencie"],
-        []
-      ];
-      if (rec.techMode === "global") {
-        rows.push(["Pozycja", "Kwota"]);
-        rows.push(["Łączny koszt techniczny (tryb globalny)", fmtNumPlain(eng.totalTech)]);
-      } else {
-        rows.push(["Pacjent", "Opis", "Ilość", "Kwota", "Status"]);
-        eng.techItemAudits.filter((a) => a.item.status !== "rejected").forEach((a) => {
-          rows.push([a.item.patient, a.item.desc, a.qty, fmtNumPlain(a.amount), a.item.status]);
-        });
-        rows.push(["SUMA Z PLIKU", "", "", fmtNumPlain(eng.techFileSum), ""]);
-        rows.push(["SUMA ZATWIERDZONA", "", "", fmtNumPlain(eng.techApprovedSum), ""]);
-        rows.push(["SUMA ODRZUCONA", "", "", fmtNumPlain(eng.techRejectedSum), ""]);
-      }
-      const csvStr = "\uFEFF" + rows.map((r) => r.map((c) => '"' + String(c === null || c === undefined ? "" : c).replace(/"/g, '""') + '"').join(";")).join("\n");
-      triggerDownloadBlob("DentFlow-APS-Partner-" + appState.currentPeriod + "-tabela-koszty-techniczne.csv", "text/csv;charset=utf-8;", csvStr);
-      showToast("Wyeksportowano tabelę kosztów technicznych.");
-    }
-
-    function exportTechCsv() {
-      exportApprovedTechTable();
-    }
-
-    function renderAll() {
-      const eng = computeEngine();
-      renderNavigationAndApproval(eng);
-      renderCatalogPanel(eng);
-      renderImportPanel(eng);
-      renderPatientsPanel(eng);
-      renderTechPanel(eng);
-      renderControlPanel(eng);
-      renderSummaryPanel(eng);
-      renderHistoryPanel();
-      renderClearStepPanel(eng);
-    }
-
-    function renderClearStepPanel(eng) {
-      const box = document.getElementById("clearStepSummaryBox");
-      if (!box) return;
-      const curEng = eng || computeEngine();
-      const rec = getCurrentPeriodData();
-      const clinic = (rec.clinicName || "").trim() || "Brak nazwy kliniki";
-      box.innerHTML =
-        "Aktywny okres: <strong>" + escapeHtml(formatPeriodBadge(appState.currentPeriod)) + "</strong> • " +
-        "Klinika: <strong>" + escapeHtml(clinic) + "</strong> • " +
-        "Pozycji: <strong>" + rec.rows.length + "</strong> • " +
-        "Pacjentów: <strong>" + curEng.patients.length + "</strong> • " +
-        "Kwota na fakturę: <strong>" + fmtPLN(curEng.invoiceAmount) + "</strong>";
-    }
-
-    applyUserTheme();
-    syncAuthView();
-    renderAll();
   </script>
 </body>
 </html>
